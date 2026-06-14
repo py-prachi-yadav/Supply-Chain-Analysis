@@ -1,0 +1,151 @@
+select * from supply_chain_cleaned
+-- Which regions generate the highest sales and profit?
+SELECT
+    "Order Region",
+    SUM("Sales") AS total_sales,
+    SUM("Order Profit Per Order") AS total_profit
+FROM supply_chain_cleaned
+GROUP BY "Order Region"
+ORDER BY total_sales DESC;
+
+-- Which products contribute the most revenue?
+SELECT
+    "Product Name",
+    SUM("Sales") AS total_sales
+FROM supply_chain_cleaned
+GROUP BY "Product Name"
+ORDER BY total_sales DESC
+LIMIT 10;
+--Which shipping mode experiences the most delays?
+SELECT
+    "Shipping Mode",
+    COUNT(*) AS total_orders,
+    SUM(CASE WHEN "Is_Delayed" THEN 1 ELSE 0 END) AS delayed_orders,
+    ROUND(
+        100.0 * SUM(CASE WHEN "Is_Delayed" THEN 1 ELSE 0 END) / COUNT(*),
+        2
+    ) AS delay_percentage
+FROM supply_chain_cleaned
+GROUP BY "Shipping Mode"
+ORDER BY delay_percentage DESC;
+
+--How do sales vary month by month?
+SELECT
+    order_month,
+   SUM("Sales") AS total_sales
+FROM supply_chain_cleaned
+GROUP BY order_month
+ORDER BY order_month;
+
+--Who are the most profitable customers?
+SELECT
+    "Customer Id",
+    SUM("Order Profit Per Order") AS total_profit
+FROM supply_chain_cleaned
+GROUP BY "Customer Id"
+ORDER BY total_profit DESC
+LIMIT 10;
+
+--Rank products by sales inside each category.
+SELECT
+    "Category Name",
+    "Product Name",
+    SUM("Sales") AS total_sales,
+    RANK() OVER(
+        PARTITION BY "Category Name"
+        ORDER BY SUM("Sales") DESC
+    ) AS product_rank
+FROM supply_chain_cleaned
+GROUP BY "Category Name", "Product Name";
+
+--How much did sales grow compared to the previous month?
+WITH monthly_sales AS
+(
+    SELECT
+        order_month,
+        SUM("Sales") AS total_sales
+    FROM supply_chain_cleaned
+    GROUP BY order_month
+)
+
+SELECT
+    order_month,
+    total_sales,
+    LAG(total_sales) OVER(ORDER BY order_month) AS previous_month_sales,
+    total_sales -
+    LAG(total_sales) OVER(ORDER BY order_month) AS growth
+FROM monthly_sales;
+
+--Which categories take the longest to process?
+SELECT
+    "Category Name",
+    ROUND(AVG(order_processing_time),2) AS avg_processing_days
+FROM supply_chain_cleaned
+GROUP BY "Category Name"
+ORDER BY avg_processing_days DESC;
+
+--Find categories whose sales exceed the average category sales.
+SELECT
+    "Category Name",
+    SUM("Sales") AS total_sales
+FROM supply_chain_cleaned
+GROUP BY "Category Name"
+HAVING SUM("Sales") >
+(
+    SELECT AVG(category_sales)
+    FROM
+    (
+        SELECT
+            SUM("Sales") AS category_sales
+        FROM supply_chain_cleaned
+        GROUP BY "Category Name"
+    ) t
+);
+
+--Where are delays most severe?
+SELECT
+    "Order Region",
+    ROUND(AVG("Delayed"),2) AS avg_delay_days
+FROM supply_chain_cleaned
+WHERE "Delayed" > 0
+GROUP BY "Order Region"
+ORDER BY avg_delay_days DESC;
+
+--How far are actual deliveries from planned deliveries?
+SELECT
+    ROUND(AVG("Days for shipment (scheduled)"),2) AS avg_scheduled_days,
+    ROUND(AVG("Days for shipping (real)"),2) AS avg_actual_days
+FROM supply_chain_cleaned;
+
+--Which product categories are most impacted by delays?
+
+SELECT
+    "Category Name",
+    COUNT(*) AS total_orders,
+    SUM(CASE WHEN "Is_Delayed" THEN 1 ELSE 0 END) AS delayed_orders
+FROM supply_chain_cleaned
+GROUP BY "Category Name"
+ORDER BY delayed_orders DESC;
+
+--Are delays increasing or decreasing over time?
+SELECT
+    order_month,
+    COUNT(*) AS total_orders,
+    SUM(CASE WHEN "Is_Delayed" THEN 1 ELSE 0 END) AS delayed_orders
+FROM supply_chain_cleaned
+GROUP BY order_month
+ORDER BY order_month;
+
+--Do delayed orders generate lower profits than on-time orders?
+SELECT
+    CASE
+        WHEN "Is_Delayed" THEN 'Delayed'
+        ELSE 'On Time'
+    END AS delivery_type,
+    ROUND(AVG("Order Profit Per Order")::numeric, 2) AS avg_profit
+FROM supply_chain_cleaned
+GROUP BY
+    CASE
+        WHEN "Is_Delayed" THEN 'Delayed'
+        ELSE 'On Time'
+    END;
